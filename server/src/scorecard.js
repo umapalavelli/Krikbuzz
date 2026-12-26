@@ -1,4 +1,4 @@
-function battingCard(balls, players) {
+function battingCard(balls, players, activeBatters = []) {
   const scores = new Map(players.map(name => [name, {
     name,
     runs: 0,
@@ -21,10 +21,11 @@ function battingCard(balls, players) {
     if (ball.wicket) player.dismissed = true;
   }
 
+  const active = new Set(activeBatters);
   return [...scores.values()].map(({ dismissed, appeared, ...player }) => ({
     ...player,
     strikeRate: player.balls ? (player.runs * 100 / player.balls).toFixed(2) : '0.00',
-    status: dismissed ? 'out' : appeared ? 'not out' : 'yet to bat'
+    status: dismissed ? 'out' : appeared || active.has(player.name) ? 'not out' : 'yet to bat'
   }));
 }
 
@@ -74,22 +75,33 @@ function bowlingCard(balls, players) {
   });
 }
 
-export function createScorecards(inningsBalls, battingPlayers, bowlingPlayers, innings) {
+export function createScorecards(inningsBalls, battingPlayers, bowlingPlayers, innings, activeBatters = []) {
+  const bowlingEligible = bowlingPlayers.filter(player =>
+    player.role === 'bowler' || player.role === 'bowling_all_rounder'
+  );
+  const legalBalls = inningsBalls.filter(ball => ball.legal).length;
   return {
     innings,
     battingTeam: battingPlayers[0]?.team || '',
     bowlingTeam: bowlingPlayers[0]?.team || '',
-    batting: battingCard(inningsBalls, battingPlayers.map(player => player.name)),
-    bowling: bowlingCard(inningsBalls, bowlingPlayers.map(player => player.name))
+    runs: inningsBalls.reduce((total, ball) => total + ball.runs + ball.extras, 0),
+    wickets: inningsBalls.reduce((total, ball) => total + ball.wicket, 0),
+    legalBalls,
+    overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+    activeBatters,
+    batting: battingCard(inningsBalls, battingPlayers.map(player => player.name), activeBatters),
+    bowling: bowlingCard(inningsBalls, bowlingEligible.map(player => player.name))
   };
 }
 
-export function createMatchScorecards(balls, teams, inningsCount) {
+export function createMatchScorecards(balls, teams, inningsCount, activeBattersByInnings = {}) {
+  const firstInningsTeam = teams.firstInnings || teams.india;
+  const secondInningsTeam = teams.secondInnings || teams.australia;
   return Array.from({ length: inningsCount }, (_, index) => {
     const innings = index + 1;
-    const battingTeam = innings % 2 === 1 ? teams.india : teams.australia;
-    const bowlingTeam = innings % 2 === 1 ? teams.australia : teams.india;
+    const battingTeam = innings % 2 === 1 ? firstInningsTeam : secondInningsTeam;
+    const bowlingTeam = innings % 2 === 1 ? secondInningsTeam : firstInningsTeam;
     const inningsBalls = balls.filter(ball => ball.innings === innings);
-    return createScorecards(inningsBalls, battingTeam, bowlingTeam, innings);
+    return createScorecards(inningsBalls, battingTeam, bowlingTeam, innings, activeBattersByInnings[innings] || []);
   });
 }
